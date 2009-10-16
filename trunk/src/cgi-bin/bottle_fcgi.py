@@ -24,3 +24,4 @@ import dolardo.ui.static
 if __name__ == '__main__':
     from flup.server.fcgi import WSGIServer
     WSGIServer(bottle.bottle.default_app()).run()
+

@@ -1,0 +1,22 @@
+[Unit]
+Description=Dolardo BROU exchange rates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dolardo
+Group=dolardo
+WorkingDirectory=/opt/dolardo
+EnvironmentFile=/etc/itu/dolardo.env
+ExecStart=/opt/dolardo/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=192.168.4.201
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/dolardo
+
+[Install]
+WantedBy=multi-user.target

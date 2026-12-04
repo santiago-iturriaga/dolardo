@@ -1,2 +1,0 @@
-AddHandler cgi-script .cgi
-AddHandler fcgid-script .fcgi

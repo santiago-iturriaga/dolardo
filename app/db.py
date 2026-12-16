@@ -6,6 +6,8 @@ import os
 import sqlite3
 import time
 
+from .analytics import accumulated_trend
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,39 +57,41 @@ class Database:
         return [dict(row) for row in rows]
 
     def latest_with_previous(self, currencies: list[str]) -> list[dict]:
-        """Latest quote per requested currency plus its last distinct values."""
+        """Latest quote per currency plus the base of its current trend run."""
         results = []
         with self.connect() as conn:
             for currency in currencies:
-                row = conn.execute(
-                    "SELECT currency, buy, sell, fetched_at FROM rates "
-                    "WHERE currency = ? ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                rows = conn.execute(
+                    "SELECT buy, sell, fetched_at FROM rates "
+                    "WHERE currency = ? ORDER BY fetched_at, id",
                     (currency,),
-                ).fetchone()
-                if row is None:
+                ).fetchall()
+                if not rows:
                     continue
-                prev_buy = conn.execute(
-                    "SELECT buy, fetched_at FROM rates "
-                    "WHERE currency = ? AND fetched_at <= ? AND buy != ? "
-                    "ORDER BY fetched_at DESC, id DESC LIMIT 1",
-                    (currency, row["fetched_at"], row["buy"]),
-                ).fetchone()
-                prev_sell = conn.execute(
-                    "SELECT sell, fetched_at FROM rates "
-                    "WHERE currency = ? AND fetched_at <= ? AND sell != ? "
-                    "ORDER BY fetched_at DESC, id DESC LIMIT 1",
-                    (currency, row["fetched_at"], row["sell"]),
-                ).fetchone()
+                latest = rows[-1]
+
+                def distinct_points(field: str) -> list[tuple[float, int]]:
+                    points: list[tuple[float, int]] = []
+                    for row in rows:
+                        value = row[field]
+                        if not points or abs(value - points[-1][0]) > 1e-12:
+                            points.append((value, row["fetched_at"]))
+                    return points
+
+                buy_trend = accumulated_trend(distinct_points("buy"))
+                sell_trend = accumulated_trend(distinct_points("sell"))
+                has_buy_trend = buy_trend["base"] is not None and buy_trend["direction"] != "flat"
+                has_sell_trend = sell_trend["base"] is not None and sell_trend["direction"] != "flat"
                 results.append(
                     {
-                        "currency": row["currency"],
-                        "buy": row["buy"],
-                        "sell": row["sell"],
-                        "fetched_at": row["fetched_at"],
-                        "prev_buy": prev_buy["buy"] if prev_buy else None,
-                        "prev_sell": prev_sell["sell"] if prev_sell else None,
-                        "prev_buy_at": prev_buy["fetched_at"] if prev_buy else None,
-                        "prev_sell_at": prev_sell["fetched_at"] if prev_sell else None,
+                        "currency": currency,
+                        "buy": latest["buy"],
+                        "sell": latest["sell"],
+                        "fetched_at": latest["fetched_at"],
+                        "prev_buy": buy_trend["base"] if has_buy_trend else None,
+                        "prev_sell": sell_trend["base"] if has_sell_trend else None,
+                        "prev_buy_at": buy_trend["base_at"] if has_buy_trend else None,
+                        "prev_sell_at": sell_trend["base_at"] if has_sell_trend else None,
                     }
                 )
         return results

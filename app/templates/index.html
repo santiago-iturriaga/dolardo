@@ -432,8 +432,11 @@
         bodyRows.push(`<tr><td>Inflación del período (INE)</td><td colspan="2">— <span class="muted">(${escHtml(inflationNote)})</span></td></tr>`);
         const ineHistory = inflationData && inflationData.ine && inflationData.ine.history;
         const latestIne = Array.isArray(ineHistory) && ineHistory.length ? ineHistory[ineHistory.length - 1] : null;
+        if (latestIne) {
+          bodyRows.push(`<tr><td>Último IPC publicado (INE)</td><td colspan="2">${fmtMonthTitle(latestIne.date)} · índice ${fmt(latestIne.index)} · mensual ${fmtPercent(latestIne.monthly)} · acum. año ${fmtPercent(latestIne.ytd)} · interanual ${fmtPercent(latestIne.annual_12m)}</td></tr>`);
+        }
         const latestText = latestIne
-          ? ` Último IPC INE: ${fmtMonthYear(latestIne.date)} — mensual ${fmtPercent(latestIne.monthly)}, interanual ${fmtPercent(latestIne.annual_12m)}.`
+          ? ` Último IPC INE: ${fmtMonthTitle(latestIne.date)} — mensual ${fmtPercent(latestIne.monthly)}, interanual ${fmtPercent(latestIne.annual_12m)}.`
           : '';
         document.getElementById('trendNote').textContent = `No hay IPC publicado por el INE que cubra el período graficado (${fmtLongDate(firstPointDate)} al ${fmtLongDate(lastPointDate)}), por lo que no se calcula variación real.${latestText}`;
       }

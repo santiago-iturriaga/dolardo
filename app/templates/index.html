@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolardo — cotizaciones BROU</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/static/chart.umd.min.js"></script>
   <style>
     :root {
       color-scheme: light dark;
@@ -758,7 +758,22 @@
       });
     });
     document.getElementById('refresh').addEventListener('click', async () => {
-      await fetch('/api/refresh', { method: 'POST' });
+      const response = await fetch('/api/refresh', { method: 'POST' });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const body = await response.json();
+          if (body && body.detail) detail = body.detail;
+        } catch (_) {}
+        if (response.status === 403) {
+          detail = 'La actualización manual solo está disponible desde la red local';
+        } else if (response.status === 429 && !detail) {
+          detail = 'Esperá un momento antes de volver a actualizar';
+        }
+        status.textContent = detail || `No se pudo actualizar (HTTP ${response.status})`;
+        status.className = 'muted error';
+        return;
+      }
       location.reload();
     });
     load();

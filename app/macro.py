@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import ssl
 import tempfile
 import threading
 import time
@@ -16,6 +17,7 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+import certifi
 import httpx
 from bs4 import BeautifulSoup
 from openpyxl import load_workbook
@@ -36,6 +38,14 @@ BCU_LIBRARY = "Expectativas para la inflación y la economía"
 UFEX_API = "https://apicem.matbarofex.com.ar/api/v2"
 
 CACHE_VERSION = 1
+BCU_CHAIN_PATH = os.path.join(os.path.dirname(__file__), "certs", "bcu-chain.pem")
+
+
+def _bcu_ssl_context() -> ssl.SSLContext:
+    """Verify BCU TLS using certifi roots plus BCU's missing intermediate chain."""
+    context = ssl.create_default_context(cafile=certifi.where())
+    context.load_verify_locations(cafile=BCU_CHAIN_PATH)
+    return context
 
 
 def parse_es_number(value: Any) -> float | None:
@@ -249,7 +259,7 @@ def fetch_ine_inflation() -> dict:
 
 
 def fetch_bcu_expectations() -> dict:
-    with httpx.Client(timeout=60.0, follow_redirects=True, headers={"User-Agent": UA}, verify=False) as client:
+    with httpx.Client(timeout=60.0, follow_redirects=True, headers={"User-Agent": UA}, verify=_bcu_ssl_context()) as client:
         documents = _fetch_bcu_documents(client)
         monitor_record = next(
             (

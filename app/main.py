@@ -12,7 +12,7 @@ from datetime import date, datetime, time as dt_time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
 
@@ -29,13 +29,18 @@ INTERVAL = int(os.environ.get("FETCH_INTERVAL", "1800"))
 INE_INTERVAL = int(os.environ.get("INE_INTERVAL", "21600"))
 BCU_INTERVAL = int(os.environ.get("BCU_INTERVAL", "21600"))
 UFEX_INTERVAL = int(os.environ.get("UFEX_INTERVAL", "1800"))
+REFRESH_COOLDOWN = int(os.environ.get("REFRESH_COOLDOWN", "300"))
 TZ = ZoneInfo(os.environ.get("TZ", "America/Montevideo"))
 CURRENCIES = ["Dólar", "Dólar eBROU", "Euro", "Peso Argentino", "Real"]
 JOB_INTERVALS = {"brou": INTERVAL, "ine": INE_INTERVAL, "bcu": BCU_INTERVAL, "ufex": UFEX_INTERVAL}
 
 db = Database(DB_PATH)
 macro_cache = MacroCache(MACRO_CACHE_PATH)
-templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+BASE_DIR = os.path.dirname(__file__)
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+refresh_lock = asyncio.Lock()
+last_manual_refresh = 0.0
 
 POLL_SUCCESS = Counter("dolardo_poll_success_total", "Successful polling runs", ["source"])
 POLL_FAILURES = Counter("dolardo_poll_failures_total", "Failed polling runs", ["source"])
@@ -181,7 +186,16 @@ async def lifespan(_app: FastAPI):
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="Dolardo", lifespan=lifespan)
+app = FastAPI(title="Dolardo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/static/chart.umd.min.js", include_in_schema=False)
+async def chart_js():
+    return FileResponse(
+        os.path.join(STATIC_DIR, "chart.umd.min.js"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 def enrich_rates(rows: list[dict]) -> list[dict]:
@@ -250,6 +264,10 @@ async def api_daily(
     start_date = start or (end_date - timedelta(days=29))
     if start_date > end_date:
         raise HTTPException(status_code=400, detail="start must be on or before end")
+    if (end_date - start_date).days > 3650:
+        raise HTTPException(status_code=400, detail="date range must be at most 3650 days")
+    if end_date >= date.max:
+        raise HTTPException(status_code=400, detail="end date is out of range")
     start_dt = datetime.combine(start_date, dt_time.min, tzinfo=TZ)
     end_dt = datetime.combine(end_date + timedelta(days=1), dt_time.min, tzinfo=TZ)
     rows = db.history_range(currency, int(start_dt.timestamp()), int(end_dt.timestamp()))
@@ -315,23 +333,23 @@ async def metrics():
 
 @app.get("/health")
 async def health():
-    snapshot = macro_cache.snapshot()
-    macro = {
-        source: entry.get("fetched_at")
-        for source, entry in snapshot.items()
-        if source in JOB_INTERVALS
-    }
-    return {"status": "ok", "last_fetch": db.last_fetch(), "macro": macro}
+    return {"status": "ok"}
 
 
 @app.post("/api/refresh")
 async def refresh():
-    try:
+    global last_manual_refresh
+    async with refresh_lock:
+        now = time.monotonic()
+        if now - last_manual_refresh < REFRESH_COOLDOWN:
+            retry = int(REFRESH_COOLDOWN - (now - last_manual_refresh)) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"refresh available in {retry}s",
+                headers={"Retry-After": str(retry)},
+            )
+        last_manual_refresh = now
         count = await asyncio.to_thread(run_poll, "brou", store)
         if count is None:
             raise HTTPException(status_code=502, detail="failed to fetch BROU rates")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"stored": count}

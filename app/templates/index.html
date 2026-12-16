@@ -204,7 +204,7 @@
     </article>
   </div>
 
-  <p class="muted">Datos de referencia. No es asesoramiento financiero. Fuentes: BROU, INE, BCU y UFEX/CEM. La inflación del período usa el último IPC publicado por el INE y puede quedar desfasada respecto al último día del gráfico.</p>
+  <p class="muted">Datos de referencia. No es asesoramiento financiero. Fuentes: BROU, INE, BCU y UFEX/CEM. La inflación del período solo se compara cuando hay IPC publicado que cubra el rango graficado; en períodos parciales se muestra el último dato del INE como referencia.</p>
 
   <script>
     const select = document.getElementById('currency');
@@ -401,10 +401,12 @@
         const cls = signed && raw > 0 ? 'value-up' : signed && raw < 0 ? 'value-down' : '';
         return `<td${cls ? ` class="${cls}"` : ''}>${text}</td>`;
       };
-      const inflation = computePeriodInflation(data.start, data.end);
+      const firstPointDate = points[0].date;
+      const lastPointDate = points[points.length - 1].date;
+      const inflation = computePeriodInflation(firstPointDate, lastPointDate);
       const inflationNote = inflation
         ? `IPC ${fmtMonthYear(inflation.baseDate)} → ${fmtMonthYear(inflation.endDate)}`
-        : 'sin dato IPC para el período';
+        : `sin IPC comparable para el rango graficado`;
       const bodyRows = [
         `<tr><td>Valor inicial</td>${formatMetric(metrics.buy, 'start')}${formatMetric(metrics.sell, 'start')}</tr>`,
         `<tr><td>Valor final</td>${formatMetric(metrics.buy, 'end')}${formatMetric(metrics.sell, 'end')}</tr>`,
@@ -428,7 +430,12 @@
         document.getElementById('trendNote').textContent = `Variación real = (1 + variación del precio) / (1 + inflación) - 1. En el período, el precio de venta de ${data.currency} ${realSell >= 0 ? 'ganó' : 'perdió'} ${fmt(Math.abs(realSell))}% de poder de compra frente al IPC (${inflationNote}).`;
       } else {
         bodyRows.push(`<tr><td>Inflación del período (INE)</td><td colspan="2">— <span class="muted">(${escHtml(inflationNote)})</span></td></tr>`);
-        document.getElementById('trendNote').textContent = 'Sin dato de IPC disponible para el período seleccionado.';
+        const ineHistory = inflationData && inflationData.ine && inflationData.ine.history;
+        const latestIne = Array.isArray(ineHistory) && ineHistory.length ? ineHistory[ineHistory.length - 1] : null;
+        const latestText = latestIne
+          ? ` Último IPC INE: ${fmtMonthYear(latestIne.date)} — mensual ${fmtPercent(latestIne.monthly)}, interanual ${fmtPercent(latestIne.annual_12m)}.`
+          : '';
+        document.getElementById('trendNote').textContent = `No hay IPC publicado por el INE que cubra el período graficado (${fmtLongDate(firstPointDate)} al ${fmtLongDate(lastPointDate)}), por lo que no se calcula variación real.${latestText}`;
       }
       bodyRows.push(
         `<tr><td>Mínimo diario</td>${formatMetric(metrics.buy, 'min')}${formatMetric(metrics.sell, 'min')}</tr>`,

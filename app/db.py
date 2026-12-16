@@ -54,11 +54,60 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def latest_with_previous(self, currencies: list[str]) -> list[dict]:
+        """Latest quote per requested currency plus its last distinct values."""
+        results = []
+        with self.connect() as conn:
+            for currency in currencies:
+                row = conn.execute(
+                    "SELECT currency, buy, sell, fetched_at FROM rates "
+                    "WHERE currency = ? ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                    (currency,),
+                ).fetchone()
+                if row is None:
+                    continue
+                prev_buy = conn.execute(
+                    "SELECT buy, fetched_at FROM rates "
+                    "WHERE currency = ? AND fetched_at <= ? AND buy != ? "
+                    "ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                    (currency, row["fetched_at"], row["buy"]),
+                ).fetchone()
+                prev_sell = conn.execute(
+                    "SELECT sell, fetched_at FROM rates "
+                    "WHERE currency = ? AND fetched_at <= ? AND sell != ? "
+                    "ORDER BY fetched_at DESC, id DESC LIMIT 1",
+                    (currency, row["fetched_at"], row["sell"]),
+                ).fetchone()
+                results.append(
+                    {
+                        "currency": row["currency"],
+                        "buy": row["buy"],
+                        "sell": row["sell"],
+                        "fetched_at": row["fetched_at"],
+                        "prev_buy": prev_buy["buy"] if prev_buy else None,
+                        "prev_sell": prev_sell["sell"] if prev_sell else None,
+                        "prev_buy_at": prev_buy["fetched_at"] if prev_buy else None,
+                        "prev_sell_at": prev_sell["fetched_at"] if prev_sell else None,
+                    }
+                )
+        return results
+
     def history(self, currency: str, since: int) -> list[dict]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT buy, sell, fetched_at FROM rates WHERE currency = ? AND fetched_at >= ? ORDER BY fetched_at",
+                "SELECT buy, sell, fetched_at FROM rates WHERE currency = ? AND fetched_at >= ? ORDER BY fetched_at, id",
                 (currency, since),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def history_range(self, currency: str, since: int, until: int) -> list[dict]:
+        """Rows with since <= fetched_at < until, oldest first."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT buy, sell, fetched_at FROM rates "
+                "WHERE currency = ? AND fetched_at >= ? AND fetched_at < ? "
+                "ORDER BY fetched_at, id",
+                (currency, since, until),
             ).fetchall()
         return [dict(row) for row in rows]
 

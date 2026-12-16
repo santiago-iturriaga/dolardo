@@ -6,16 +6,37 @@
   <title>Dolardo — cotizaciones BROU</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
   <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+    :root {
+      color-scheme: light dark;
+      --muted: #777;
+      --line: #8884;
+      --up: #2e7d32;
+      --down: #c62828;
+    }
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; }
     h1 { margin-bottom: .2rem; }
-    .muted { opacity: .7; font-size: .9rem; }
-    table { border-collapse: collapse; width: 100%; margin: 1.5rem 0; }
-    th, td { padding: .45rem .6rem; border-bottom: 1px solid #8884; text-align: right; }
+    h2 { margin: 1.8rem 0 .6rem; font-size: 1.15rem; }
+    .muted { opacity: .75; font-size: .9rem; }
+    .small { font-size: .82rem; margin: -.7rem 0 1.5rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1.2rem 0; }
+    th, td { padding: .45rem .6rem; border-bottom: 1px solid var(--line); text-align: right; }
     th:first-child, td:first-child { text-align: left; }
-    select, button { font: inherit; padding: .35rem .5rem; margin-right: .5rem; }
-    .row { display: flex; align-items: center; gap: .5rem; margin: 1rem 0; }
+    .current-rates td { vertical-align: top; }
+    .quote-cell { white-space: nowrap; }
+    .quote-cell .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .delta { display: inline-block; margin-left: .35rem; font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .delta.up { color: var(--up); }
+    .delta.down { color: var(--down); }
+    .delta.flat { color: var(--muted); }
+    select, button, input[type="date"] { font: inherit; padding: .35rem .5rem; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 1rem 0; }
+    .row label { display: inline-flex; align-items: center; gap: .35rem; }
+    .chart-wrap { position: relative; height: 360px; margin: 1rem 0 1.5rem; }
     canvas { max-height: 360px; }
+    .trend-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
+    .trend-table .value-up { color: var(--up); }
+    .trend-table .value-down { color: var(--down); }
+    .error { color: var(--down); }
   </style>
 </head>
 <body>
@@ -23,7 +44,8 @@
   <p class="muted">Cotizaciones de referencia del BROU · actualizado {{ updated }}</p>
 
   {% if rates %}
-  <table>
+  <h2>Cotizaciones actuales</h2>
+  <table class="current-rates">
     <thead>
       <tr><th>Moneda</th><th>Compra</th><th>Venta</th></tr>
     </thead>
@@ -31,58 +53,180 @@
       {% for rate in rates %}
       <tr>
         <td>{{ rate.currency }}</td>
-        <td>{{ '%.2f'|format(rate.buy) }}</td>
-        <td>{{ '%.2f'|format(rate.sell) }}</td>
+        {% for side in ['buy', 'sell'] %}
+        {% set dir = rate[side ~ '_dir'] %}
+        {% set change = rate[side ~ '_change'] %}
+        {% set pct = rate[side ~ '_change_pct'] %}
+        <td class="quote-cell">
+          <span class="value">{{ '%.2f'|format(rate[side]) }}</span>
+          <span class="delta {{ dir }}" title="vs. último valor distinto">
+            {% if dir == 'up' %}▲{% elif dir == 'down' %}▼{% else %}→{% endif %}
+            {{ '%+.2f'|format(change) if change else '0.00' }}
+            ({{ '%+.2f'|format(pct) if pct else '0.00' }}%)
+          </span>
+        </td>
+        {% endfor %}
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  <p class="muted small">Las flechas comparan cada valor con su último valor distinto registrado.</p>
 
+  <h2>Evolución diaria</h2>
   <div class="row">
-    <select id="currency">
-      {% for rate in rates %}
-      <option value="{{ rate.currency }}">{{ rate.currency }}</option>
-      {% endfor %}
-    </select>
-    <button id="refresh">Actualizar</button>
+    <label>Moneda
+      <select id="currency">
+        {% for rate in rates %}
+        <option value="{{ rate.currency }}">{{ rate.currency }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Desde <input type="date" id="startDate" value="{{ default_start }}"></label>
+    <label>Hasta <input type="date" id="endDate" value="{{ default_end }}"></label>
+    <button id="refresh" type="button">Actualizar</button>
     <span class="muted" id="status"></span>
   </div>
-  <canvas id="chart" height="180"></canvas>
+  <div class="chart-wrap"><canvas id="chart"></canvas></div>
+
+  <section id="trendSection" hidden>
+    <h2 id="trendTitle">Resumen del período</h2>
+    <table class="trend-table">
+      <thead>
+        <tr><th>Métrica</th><th>Compra</th><th>Venta</th></tr>
+      </thead>
+      <tbody id="trendBody"></tbody>
+    </table>
+  </section>
+
   <p class="muted">Datos de referencia. No es asesoramiento financiero.</p>
 
   <script>
     const select = document.getElementById('currency');
+    const startInput = document.getElementById('startDate');
+    const endInput = document.getElementById('endDate');
     const status = document.getElementById('status');
+    const canvas = document.getElementById('chart');
+    const trendSection = document.getElementById('trendSection');
+    const trendTitle = document.getElementById('trendTitle');
+    const trendBody = document.getElementById('trendBody');
     let chart;
 
+    const fmt = (value, digits = 2) => Number(value).toFixed(digits);
+    const fmtSigned = (value, digits = 2) => (value > 0 ? '+' : '') + fmt(value, digits);
+    const fmtShortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit' });
+    const fmtLongDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+    function renderTrend(data) {
+      const points = data.points || [];
+      const metrics = data.metrics || {};
+      if (!points.length || !metrics.buy || !metrics.sell) {
+        trendSection.hidden = true;
+        return;
+      }
+      const rows = [
+        ['Valor inicial', 'start', false, ''],
+        ['Valor final', 'end', false, ''],
+        ['Variación', 'change', true, ''],
+        ['Variación %', 'change_pct', true, '%'],
+        ['Mínimo diario', 'min', false, ''],
+        ['Máximo diario', 'max', false, ''],
+        ['Promedio diario', 'avg', false, ''],
+        ['Mediana diaria', 'median', false, ''],
+      ];
+      trendTitle.textContent = `Resumen del período · ${data.currency} · ${fmtLongDate(points[0].date)} al ${fmtLongDate(points[points.length - 1].date)} (${points.length} día${points.length === 1 ? '' : 's'} con datos)`;
+      trendBody.innerHTML = rows.map(([label, key, signed, suffix]) => {
+        const formatMetric = (metric) => {
+          const raw = metric[key];
+          const text = (signed ? fmtSigned(raw) : fmt(raw)) + suffix;
+          const cls = signed && raw > 0 ? 'value-up' : signed && raw < 0 ? 'value-down' : '';
+          return `<td${cls ? ` class="${cls}"` : ''}>${text}</td>`;
+        };
+        return `<tr><td>${label}</td>${formatMetric(metrics.buy)}${formatMetric(metrics.sell)}</tr>`;
+      }).join('');
+      trendSection.hidden = false;
+    }
+
     async function load() {
+      const currency = select.value;
+      const start = startInput.value;
+      const end = endInput.value;
+      if (!start || !end) {
+        status.textContent = 'Seleccioná ambas fechas';
+        status.className = 'muted error';
+        return;
+      }
+      if (start > end) {
+        status.textContent = 'La fecha inicial debe ser anterior a la final';
+        status.className = 'muted error';
+        return;
+      }
       status.textContent = 'cargando…';
+      status.className = 'muted';
       try {
-        const response = await fetch('/api/rates/' + encodeURIComponent(select.value) + '?days=90');
-        if (!response.ok) throw new Error('sin datos');
+        const params = new URLSearchParams({ start, end });
+        const response = await fetch(`/api/rates/${encodeURIComponent(currency)}/daily?${params}`);
+        if (!response.ok) {
+          let detail = 'sin datos';
+          try {
+            const errorBody = await response.json();
+            if (errorBody.detail) detail = errorBody.detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
         const data = await response.json();
-        const labels = data.points.map(p => new Date(p.t * 1000).toLocaleString('es-UY'));
-        const buy = data.points.map(p => p.buy);
-        const sell = data.points.map(p => p.sell);
+        const points = data.points || [];
+        const labels = points.map((point) => fmtShortDate(point.date));
+        const buy = points.map((point) => point.buy);
+        const sell = points.map((point) => point.sell);
         if (chart) chart.destroy();
-        chart = new Chart(document.getElementById('chart'), {
+        chart = null;
+        if (!points.length) {
+          trendSection.hidden = true;
+          status.textContent = 'Sin datos en el período';
+          return;
+        }
+        chart = new Chart(canvas, {
           type: 'line',
           data: {
             labels,
             datasets: [
-              { label: 'Compra', data: buy, borderColor: '#2e7d32', tension: .2 },
-              { label: 'Venta', data: sell, borderColor: '#c62828', tension: .2 }
+              { label: 'Compra', data: buy, borderColor: '#2e7d32', backgroundColor: '#2e7d32', tension: .2, pointRadius: 2 },
+              { label: 'Venta', data: sell, borderColor: '#c62828', backgroundColor: '#c62828', tension: .2, pointRadius: 2 }
             ]
           },
-          options: { interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: false } } }
+          options: {
+            interaction: { mode: 'index', intersect: false },
+            scales: { y: { beginAtZero: false } },
+            plugins: {
+              tooltip: {
+                callbacks: {
+                  title: (items) => items.length ? fmtLongDate(points[items[0].dataIndex].date) : '',
+                  label: (item) => {
+                    const point = points[item.dataIndex];
+                    if (item.dataset.label === 'Compra') {
+                      return `Compra: ${fmt(point.buy)} (mín ${fmt(point.min_buy)} · máx ${fmt(point.max_buy)})`;
+                    }
+                    return `Venta: ${fmt(point.sell)} (mín ${fmt(point.min_sell)} · máx ${fmt(point.max_sell)})`;
+                  }
+                }
+              }
+            }
+          }
         });
-        status.textContent = data.points.length + ' puntos';
+        status.textContent = `${points.length} día${points.length === 1 ? '' : 's'}`;
+        renderTrend(data);
       } catch (error) {
+        if (chart) chart.destroy();
+        chart = null;
+        trendSection.hidden = true;
         status.textContent = 'error: ' + error.message;
+        status.className = 'muted error';
       }
     }
 
     select.addEventListener('change', load);
+    startInput.addEventListener('change', load);
+    endInput.addEventListener('change', load);
     document.getElementById('refresh').addEventListener('click', async () => {
       await fetch('/api/refresh', { method: 'POST' });
       location.reload();

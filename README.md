@@ -5,7 +5,7 @@ original quedó en el historial de git.
 
 - Scrapea la tabla de cotizaciones de `portal.brou.com.uy` cada 30 minutos.
 - Guarda compra/venta por moneda en SQLite.
-- Dashboard con las monedas Dólar, Dólar eBROU, Euro, Peso Argentino y Real: variación contra el último valor distinto, gráfico diario (último valor del día con mín/máx intradía en tooltip), rango de fechas configurable (últimos 30 días por defecto) y resumen del período (variación, mín/máx, promedio y mediana diarios).
+- Dashboard con las monedas Dólar, Dólar eBROU, Euro, Peso Argentino y Real: variación acumulada desde el último cambio de tendencia, gráfico diario (último valor del día con mín/máx intradía en tooltip), rango de fechas configurable (últimos 30 días por defecto; presets de 6 meses, último año y año actual) y resumen del período (variación, mín/máx, promedio y mediana diarios). Paleta apta para daltonismo (Okabe-Ito).
 - `GET /api/rates`, `GET /api/rates/{currency}?days=90`, `GET /api/rates/{currency}/daily?start=YYYY-MM-DD&end=YYYY-MM-DD`, `GET /health`, `POST /api/refresh`.
 
 ## Config

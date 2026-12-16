@@ -42,6 +42,52 @@ def aggregate_daily(rows: list[dict], tz: ZoneInfo) -> list[dict]:
     return [days[day] for day in sorted(days)]
 
 
+def accumulated_trend(points: list[tuple[float, int]]) -> dict:
+    """Accumulate consecutive same-direction changes in a distinct-value series.
+
+    ``points`` are distinct sequential ``(value, fetched_at)`` pairs, oldest
+    first. Flat/repeated polls must already be removed. The base is the value
+    at the last trend reversal, so the change covers the whole current run.
+    """
+    if not points:
+        return {"direction": "flat", "base": None, "base_at": None, "change": 0.0, "change_pct": 0.0}
+    latest_value, latest_at = points[-1]
+    if len(points) < 2:
+        return {
+            "direction": "flat",
+            "base": latest_value,
+            "base_at": latest_at,
+            "change": 0.0,
+            "change_pct": 0.0,
+        }
+    delta = points[-1][0] - points[-2][0]
+    if abs(delta) < 1e-12:
+        return {
+            "direction": "flat",
+            "base": latest_value,
+            "base_at": latest_at,
+            "change": 0.0,
+            "change_pct": 0.0,
+        }
+    direction = 1 if delta > 0 else -1
+    idx = len(points) - 2
+    while idx > 0:
+        prev_delta = points[idx][0] - points[idx - 1][0]
+        same_direction = (prev_delta > 0 and direction > 0) or (prev_delta < 0 and direction < 0)
+        if not same_direction:
+            break
+        idx -= 1
+    base_value, base_at = points[idx]
+    change = latest_value - base_value
+    return {
+        "direction": "up" if direction > 0 else "down",
+        "base": base_value,
+        "base_at": base_at,
+        "change": change,
+        "change_pct": (change / base_value * 100) if base_value else 0.0,
+    }
+
+
 def _series_metrics(values: list[float]) -> dict | None:
     if not values:
         return None

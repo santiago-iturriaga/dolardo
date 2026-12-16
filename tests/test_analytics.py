@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from app.analytics import aggregate_daily, daily_metrics
+from app.analytics import accumulated_trend, aggregate_daily, daily_metrics
 from app.db import Database
 
 TZ = ZoneInfo("America/Montevideo")
@@ -31,6 +31,20 @@ class AnalyticsTest(unittest.TestCase):
         self.assertEqual(points[0]["max_sell"], 42.5)
         self.assertEqual(points[0]["count"], 2)
         self.assertEqual(points[1]["buy"], 40.2)
+
+    def test_accumulated_trend_sums_same_direction_run(self):
+        down_run = accumulated_trend([(40.0, 1), (41.0, 2), (40.5, 3), (40.0, 4), (39.5, 5)])
+        self.assertEqual(down_run["direction"], "down")
+        self.assertEqual(down_run["base"], 41.0)
+        self.assertAlmostEqual(down_run["change"], -1.5)
+        self.assertAlmostEqual(down_run["change_pct"], -1.5 / 41.0 * 100)
+        up_run = accumulated_trend([(10.0, 1), (12.0, 2), (11.0, 3), (11.5, 4), (12.0, 5)])
+        self.assertEqual(up_run["direction"], "up")
+        self.assertEqual(up_run["base"], 11.0)
+        self.assertAlmostEqual(up_run["change"], 1.0)
+        flat = accumulated_trend([(0.02, 1)])
+        self.assertEqual(flat["direction"], "flat")
+        self.assertEqual(flat["change"], 0.0)
 
     def test_daily_metrics(self):
         points = [

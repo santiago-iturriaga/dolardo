@@ -6,7 +6,9 @@ original quedó en el historial de git.
 - Scrapea la tabla de cotizaciones de `portal.brou.com.uy` cada 30 minutos.
 - Guarda compra/venta por moneda en SQLite.
 - Dashboard con las monedas Dólar, Dólar eBROU, Euro, Peso Argentino y Real: variación acumulada desde el último cambio de tendencia, gráfico diario (último valor del día con mín/máx intradía en tooltip), rango de fechas configurable (últimos 30 días por defecto; presets de 6 meses, último año y año actual) y resumen del período (variación, mín/máx, promedio y mediana diarios). Paleta apta para daltonismo (Okabe-Ito).
-- `GET /api/rates`, `GET /api/rates/{currency}?days=90`, `GET /api/rates/{currency}/daily?start=YYYY-MM-DD&end=YYYY-MM-DD`, `GET /health`, `POST /api/refresh`.
+- Inflación pasada (INE IPC, últimos 12/24 meses) y proyectada (encuesta de expectativas del BCU, horizontes e historial de medianas).
+- Dólar futuro: curva de futuros UFEX/CEM y expectativas de tipo de cambio de analistas del BCU.
+- `GET /api/rates`, `GET /api/rates/{currency}?days=90`, `GET /api/rates/{currency}/daily?start=YYYY-MM-DD&end=YYYY-MM-DD`, `GET /api/inflation`, `GET /api/futures/usd`, `GET /metrics`, `GET /health`, `POST /api/refresh`.
 
 ## Config
 
@@ -14,9 +16,15 @@ original quedó en el historial de git.
 
 ```
 DB_PATH=/var/lib/dolardo/dolardo.db
+MACRO_CACHE_PATH=/var/lib/dolardo/macro.json
 FETCH_INTERVAL=1800
+INE_INTERVAL=21600
+BCU_INTERVAL=21600
+UFEX_INTERVAL=1800
 TZ=America/Montevideo
 ```
+
+Métricas Prometheus en `GET /metrics` (`dolardo_poll_*`, `dolardo_macro_*`).
 
 ## Deploy
 

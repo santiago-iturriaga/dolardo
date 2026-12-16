@@ -14,6 +14,7 @@
       --down: #D55E00;
       --compra: #0072B2;
       --venta: #D55E00;
+      --third: #CC79A7;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -21,6 +22,7 @@
         --down: #E69F00;
         --compra: #56B4E9;
         --venta: #E69F00;
+        --third: #CC79A7;
       }
     }
     body { font-family: system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; }
@@ -42,13 +44,28 @@
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 1rem 0; }
     .row label { display: inline-flex; align-items: center; gap: .35rem; }
     .presets { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
-    .preset { font-size: .82rem; padding: .3rem .55rem; }
+    .preset, .range-btn { font-size: .82rem; padding: .3rem .55rem; }
+    .range-btn.active { border-color: var(--compra); font-weight: 600; }
     .chart-wrap { position: relative; height: 360px; margin: 1rem 0 1.5rem; }
+    .chart-wrap.small-chart { height: 280px; margin: .6rem 0; }
+    .chart-wrap.small-chart.tall { height: 320px; }
     canvas { max-height: 360px; }
     .trend-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
-    .trend-table .value-up { color: var(--up); }
-    .trend-table .value-down { color: var(--down); }
+    .trend-table .value-up, .compact-table .value-up { color: var(--up); }
+    .trend-table .value-down, .compact-table .value-down { color: var(--down); }
+    .cards-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+    .card { border: 1px solid var(--line); border-radius: 10px; padding: 1rem; min-width: 0; }
+    .card-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .35rem .75rem; margin-bottom: .4rem; }
+    .card h3 { margin: 0; font-size: 1rem; }
+    .compact-table { font-size: .86rem; margin: .5rem 0; }
+    .compact-table th, .compact-table td { padding: .35rem .45rem; font-variant-numeric: tabular-nums; }
+    .stat-pills { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; }
+    .stat-pill { border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem; font-size: .82rem; }
+    .stat-pill strong { display: block; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
     .error { color: var(--down); }
+    @media (max-width: 760px) {
+      .cards-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -116,7 +133,69 @@
     </table>
   </section>
 
-  <p class="muted">Datos de referencia. No es asesoramiento financiero.</p>
+  <h2>Inflación</h2>
+  <div class="cards-grid">
+    <article class="card">
+      <div class="card-head">
+        <h3>Inflación pasada · INE</h3>
+        <span class="muted" id="ineUpdated">Cargando…</span>
+      </div>
+      <div class="stat-pills" id="inePills"></div>
+      <div class="presets" role="group" aria-label="Período de inflación histórica">
+        <button type="button" class="range-btn" data-months="12">Últimos 12 meses</button>
+        <button type="button" class="range-btn active" data-months="24">Últimos 24 meses</button>
+      </div>
+      <div class="chart-wrap small-chart"><canvas id="inflationChart"></canvas></div>
+    </article>
+    <article class="card">
+      <div class="card-head">
+        <h3>Inflación proyectada · BCU</h3>
+        <span class="muted" id="bcuInflUpdated">Cargando…</span>
+      </div>
+      <div class="chart-wrap small-chart"><canvas id="expectationsChart"></canvas></div>
+      <table class="compact-table">
+        <thead><tr><th>Horizonte</th><th>Mediana</th><th>Mín.</th><th>Máx.</th><th>Resp.</th></tr></thead>
+        <tbody id="inflationProjectionBody"></tbody>
+      </table>
+      <p class="muted small" id="bcuInflNote">Encuesta de Expectativas de Inflación del BCU; medianas en porcentaje.</p>
+    </article>
+  </div>
+  <article class="card">
+    <div class="card-head">
+      <h3>Evolución de expectativas de inflación · BCU</h3>
+      <span class="muted">Medianas próximos 12 y 24 meses (%)</span>
+    </div>
+    <div class="chart-wrap small-chart"><canvas id="expectationHistoryChart"></canvas></div>
+  </article>
+
+  <h2>Dólar futuro</h2>
+  <div class="cards-grid">
+    <article class="card">
+      <div class="card-head">
+        <h3>Futuros UFEX · mercado</h3>
+        <span class="muted" id="ufexUpdated">Cargando…</span>
+      </div>
+      <div class="stat-pills" id="ufexPills"></div>
+      <div class="chart-wrap small-chart"><canvas id="futuresChart"></canvas></div>
+      <table class="compact-table">
+        <thead><tr><th>Vencimiento</th><th>Contrato</th><th>Ajuste</th><th>Var.</th><th>Interés abierto</th></tr></thead>
+        <tbody id="futuresBody"></tbody>
+      </table>
+    </article>
+    <article class="card">
+      <div class="card-head">
+        <h3>Expectativas BCU · analistas</h3>
+        <span class="muted" id="bcuFxUpdated">Cargando…</span>
+      </div>
+      <table class="compact-table">
+        <thead><tr><th>Horizonte</th><th>Mediana</th><th>Mín.</th><th>Máx.</th><th>Resp.</th></tr></thead>
+        <tbody id="bcuFxBody"></tbody>
+      </table>
+      <p class="muted small" id="bcuFxNote">Tipo de cambio nominal esperado (UYU/USD), Encuesta de Expectativas Económicas del BCU.</p>
+    </article>
+  </div>
+
+  <p class="muted">Datos de referencia. No es asesoramiento financiero. Fuentes: BROU, INE, BCU y UFEX/CEM.</p>
 
   <script>
     const select = document.getElementById('currency');
@@ -129,6 +208,12 @@
     const trendBody = document.getElementById('trendBody');
     const TODAY_ISO = '{{ default_end }}';
     let chart;
+    let inflationChart = null;
+    let expectationsChart = null;
+    let expectationHistoryChart = null;
+    let futuresChart = null;
+    let inflationData = null;
+    let inflationMonths = 24;
 
     function addDays(iso, days) {
       const date = new Date(iso + 'T00:00:00Z');
@@ -158,8 +243,44 @@
 
     const fmt = (value, digits = 2) => Number(value).toFixed(digits);
     const fmtSigned = (value, digits = 2) => (value > 0 ? '+' : '') + fmt(value, digits);
+    const fmtInt = (value) => value == null ? '—' : Number(value).toLocaleString('es-UY', { maximumFractionDigits: 0 });
+    const fmtPercent = (value, digits = 2) => value == null ? '—' : `${fmt(value, digits)}%`;
     const fmtShortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit' });
-    const fmtLongDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const fmtLongDate = (iso) => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+    const fmtMonthYear = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { month: 'short', year: '2-digit' });
+    const fmtMonthTitle = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-UY', { month: 'long', year: 'numeric' });
+    const escHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function hexToRgba(hex, alpha) {
+      const raw = hex.replace('#', '');
+      const normalized = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+      const number = parseInt(normalized, 16);
+      return `rgba(${(number >> 16) & 255}, ${(number >> 8) & 255}, ${number & 255}, ${alpha})`;
+    }
+
+    function chartPalette() {
+      const styles = getComputedStyle(document.documentElement);
+      const get = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+      return {
+        blue: get('--compra', '#0072B2'),
+        orange: get('--venta', '#D55E00'),
+        purple: get('--third', '#CC79A7'),
+        up: get('--up', '#0072B2'),
+        down: get('--down', '#D55E00'),
+      };
+    }
+
+    function shortHorizon(label) {
+      const text = String(label || '');
+      if (/este mes/i.test(text)) return 'Mes actual';
+      if (/próximo semestre/i.test(text)) return 'Próx. 6m';
+      if (/próximos 12 meses/i.test(text)) return 'Próx. 12m';
+      if (/próximos 24 meses/i.test(text)) return 'Próx. 24m';
+      if (/Dentro de 5 años/i.test(text)) return '5 años';
+      const match = text.match(/(?:Enero\s*[–-]\s*Diciembre|Diciembre)\s+(\d{4})/i);
+      if (match) return match[1];
+      return text;
+    }
 
     function renderTrend(data) {
       const points = data.points || [];
@@ -272,17 +393,232 @@
       }
     }
 
+    function renderIneInflation() {
+      const ine = inflationData && inflationData.ine;
+      const updatedEl = document.getElementById('ineUpdated');
+      const pillsEl = document.getElementById('inePills');
+      if (!ine || !Array.isArray(ine.history) || !ine.history.length) {
+        updatedEl.textContent = 'Sin datos';
+        pillsEl.innerHTML = '';
+        if (inflationChart) { inflationChart.destroy(); inflationChart = null; }
+        return;
+      }
+      const history = ine.history;
+      const latest = history[history.length - 1];
+      updatedEl.textContent = `Actualizado ${fmtMonthYear(latest.date)}`;
+      pillsEl.innerHTML =
+        `<div class="stat-pill">12 meses<strong>${fmtPercent(latest.annual_12m)}</strong></div>` +
+        `<div class="stat-pill">Mensual<strong>${fmtPercent(latest.monthly)}</strong></div>` +
+        `<div class="stat-pill">Acum. año<strong>${fmtPercent(latest.ytd)}</strong></div>`;
+      const slice = history.slice(-inflationMonths);
+      const labels = slice.map((point) => fmtMonthYear(point.date));
+      const monthly = slice.map((point) => point.monthly);
+      const annual = slice.map((point) => point.annual_12m);
+      if (inflationChart) inflationChart.destroy();
+      const colors = chartPalette();
+      inflationChart = new Chart(document.getElementById('inflationChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { type: 'bar', label: 'Mensual', data: monthly, backgroundColor: hexToRgba(colors.blue, .35), borderColor: colors.blue, borderWidth: 1 },
+            { type: 'line', label: '12 meses', data: annual, borderColor: colors.orange, backgroundColor: colors.orange, tension: .2, pointRadius: 2, borderWidth: 2 }
+          ]
+        },
+        options: {
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                title: (items) => items.length ? fmtMonthTitle(slice[items[0].dataIndex].date) : '',
+                label: (item) => `${item.dataset.label}: ${fmtPercent(item.parsed.y)}`
+              }
+            }
+          },
+          scales: { y: { title: { display: true, text: '%' } } }
+        }
+      });
+    }
+
+    function renderBcuInflation(bcu) {
+      const updatedEl = document.getElementById('bcuInflUpdated');
+      const body = document.getElementById('inflationProjectionBody');
+      const note = document.getElementById('bcuInflNote');
+      if (!bcu || !Array.isArray(bcu.inflation_horizons) || !bcu.inflation_horizons.length) {
+        updatedEl.textContent = 'Sin datos';
+        body.innerHTML = '';
+        if (expectationsChart) { expectationsChart.destroy(); expectationsChart = null; }
+        if (expectationHistoryChart) { expectationHistoryChart.destroy(); expectationHistoryChart = null; }
+        return;
+      }
+      const survey = bcu.survey_label || bcu.survey_month || '';
+      updatedEl.textContent = `Encuesta ${survey}${bcu.published_at ? ` · publicada ${fmtLongDate(bcu.published_at)}` : ''}`;
+      const horizons = bcu.inflation_horizons;
+      body.innerHTML = horizons.map((horizon) =>
+        `<tr><td>${escHtml(shortHorizon(horizon.label))}</td><td>${fmtPercent(horizon.median)}</td><td>${fmtPercent(horizon.min)}</td><td>${fmtPercent(horizon.max)}</td><td>${horizon.responses ?? '—'}</td></tr>`
+      ).join('');
+      const lastHorizon = horizons[horizons.length - 1];
+      note.textContent = `Encuesta de Expectativas de Inflación del BCU (medianas en %)${lastHorizon && lastHorizon.responses ? ` · último horizonte: ${lastHorizon.responses} respuestas` : ''}.`;
+      if (expectationsChart) expectationsChart.destroy();
+      const colors = chartPalette();
+      expectationsChart = new Chart(document.getElementById('expectationsChart'), {
+        type: 'bar',
+        data: {
+          labels: horizons.map((horizon) => shortHorizon(horizon.label)),
+          datasets: [{ label: 'Mediana', data: horizons.map((horizon) => horizon.median), backgroundColor: hexToRgba(colors.blue, .6), borderColor: colors.blue, borderWidth: 1 }]
+        },
+        options: {
+          plugins: { tooltip: { callbacks: { label: (item) => `Mediana: ${fmtPercent(item.parsed.y)}` } } },
+          scales: { y: { title: { display: true, text: '%' } } }
+        }
+      });
+
+      const history = Array.isArray(bcu.inflation_history) ? bcu.inflation_history.slice(-24) : [];
+      if (expectationHistoryChart) expectationHistoryChart.destroy();
+      expectationHistoryChart = null;
+      if (!history.length) return;
+      expectationHistoryChart = new Chart(document.getElementById('expectationHistoryChart'), {
+        type: 'line',
+        data: {
+          labels: history.map((point) => fmtMonthYear(point.date)),
+          datasets: [
+            { label: 'Próximos 12 meses', data: history.map((point) => point.next_12m ?? null), borderColor: colors.blue, backgroundColor: colors.blue, tension: .2, pointRadius: 2, borderWidth: 2, spanGaps: true },
+            { label: 'Próximos 24 meses', data: history.map((point) => point.next_24m ?? null), borderColor: colors.orange, backgroundColor: colors.orange, tension: .2, pointRadius: 3, pointStyle: 'triangle', borderDash: [6, 4], borderWidth: 2, spanGaps: true }
+          ]
+        },
+        options: {
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                title: (items) => items.length ? fmtMonthTitle(history[items[0].dataIndex].date) : '',
+                label: (item) => `${item.dataset.label}: ${fmtPercent(item.parsed.y)}`
+              }
+            }
+          },
+          scales: { y: { title: { display: true, text: '%' } } }
+        }
+      });
+    }
+
+    async function loadInflation() {
+      try {
+        const response = await fetch('/api/inflation');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        inflationData = await response.json();
+        renderIneInflation();
+        renderBcuInflation(inflationData.bcu);
+      } catch (error) {
+        document.getElementById('ineUpdated').textContent = 'Error';
+        document.getElementById('bcuInflUpdated').textContent = 'Error';
+      }
+    }
+
+    function renderUfex(ufex) {
+      const updatedEl = document.getElementById('ufexUpdated');
+      const pillsEl = document.getElementById('ufexPills');
+      const body = document.getElementById('futuresBody');
+      if (!ufex || !Array.isArray(ufex.contracts) || !ufex.contracts.length) {
+        updatedEl.textContent = 'Sin datos';
+        pillsEl.innerHTML = '';
+        body.innerHTML = '';
+        if (futuresChart) { futuresChart.destroy(); futuresChart = null; }
+        return;
+      }
+      const contracts = ufex.contracts;
+      updatedEl.textContent = `Cierre ${fmtLongDate(ufex.as_of)}`;
+      let pills = `<div class="stat-pill">Contratos activos<strong>${contracts.length}</strong></div>`;
+      if (ufex.spot != null) {
+        pills += `<div class="stat-pill">Contado USD/UYU<strong>${fmt(ufex.spot)}</strong></div>`;
+      }
+      pillsEl.innerHTML = pills;
+      body.innerHTML = contracts.map((contract) => {
+        const cls = contract.change > 0 ? 'value-up' : contract.change < 0 ? 'value-down' : '';
+        return `<tr><td>${fmtLongDate(contract.maturity)}</td><td>${escHtml(contract.symbol)}</td><td>${fmt(contract.settlement)}</td><td class="${cls}">${fmtSigned(contract.change)} (${fmtSigned(contract.change_pct)}%)</td><td>${fmtInt(contract.open_interest)}</td></tr>`;
+      }).join('');
+      if (futuresChart) futuresChart.destroy();
+      const colors = chartPalette();
+      futuresChart = new Chart(document.getElementById('futuresChart'), {
+        type: 'line',
+        data: {
+          labels: contracts.map((contract) => fmtShortDate(contract.maturity)),
+          datasets: [{ label: 'Ajuste (UYU/USD)', data: contracts.map((contract) => contract.settlement), borderColor: colors.blue, backgroundColor: colors.blue, tension: .2, pointRadius: 3, pointStyle: 'circle', borderWidth: 2 }]
+        },
+        options: {
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  if (!items.length) return '';
+                  const contract = contracts[items[0].dataIndex];
+                  return `${contract.symbol} · vence ${fmtLongDate(contract.maturity)}`;
+                },
+                label: (item) => {
+                  const contract = contracts[item.dataIndex];
+                  return `Ajuste: ${fmt(contract.settlement)} · Var.: ${fmtSigned(contract.change)} (${fmtSigned(contract.change_pct)}%)`;
+                },
+                afterLabel: (item) => {
+                  const contract = contracts[item.dataIndex];
+                  return `Interés abierto: ${fmtInt(contract.open_interest)}`;
+                }
+              }
+            }
+          },
+          scales: { y: { title: { display: true, text: 'UYU/USD' } } }
+        }
+      });
+    }
+
+    function renderBcuFx(bcu) {
+      const updatedEl = document.getElementById('bcuFxUpdated');
+      const body = document.getElementById('bcuFxBody');
+      if (!bcu || !Array.isArray(bcu.exchange_horizons) || !bcu.exchange_horizons.length) {
+        updatedEl.textContent = 'Sin datos';
+        body.innerHTML = '';
+        return;
+      }
+      const survey = bcu.survey_label || bcu.survey_month || '';
+      updatedEl.textContent = `Encuesta ${survey}${bcu.published_at ? ` · publicada ${fmtLongDate(bcu.published_at)}` : ''}`;
+      body.innerHTML = bcu.exchange_horizons.map((horizon) =>
+        `<tr><td>${escHtml(shortHorizon(horizon.label))}</td><td>${fmt(horizon.median)}</td><td>${fmt(horizon.min)}</td><td>${fmt(horizon.max)}</td><td>${horizon.responses ?? '—'}</td></tr>`
+      ).join('');
+    }
+
+    async function loadFutures() {
+      try {
+        const response = await fetch('/api/futures/usd');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        renderUfex(data.ufex);
+        renderBcuFx(data.bcu);
+      } catch (error) {
+        document.getElementById('ufexUpdated').textContent = 'Error';
+        document.getElementById('bcuFxUpdated').textContent = 'Error';
+      }
+    }
+
     select.addEventListener('change', load);
     startInput.addEventListener('change', load);
     endInput.addEventListener('change', load);
     document.querySelectorAll('.preset').forEach((button) => {
       button.addEventListener('click', () => applyPreset(button.dataset.preset));
     });
+    document.querySelectorAll('.range-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('.range-btn').forEach((item) => item.classList.remove('active'));
+        button.classList.add('active');
+        inflationMonths = parseInt(button.dataset.months, 10) || 24;
+        renderIneInflation();
+      });
+    });
     document.getElementById('refresh').addEventListener('click', async () => {
       await fetch('/api/refresh', { method: 'POST' });
       location.reload();
     });
     load();
+    loadInflation();
+    loadFutures();
   </script>
   {% else %}
   <p>Sin datos todavía. Revisá el servicio o intentá de nuevo en unos minutos.</p>

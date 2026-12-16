@@ -9,6 +9,7 @@ original quedó en el historial de git.
 - Inflación pasada (INE IPC, últimos 12/24 meses) y proyectada (encuesta de expectativas del BCU, horizontes e historial de medianas).
 - El resumen del período compara la variación del precio con la inflación del mismo período (variación real y diferencia en pp) y muestra las expectativas a 6 meses de dólar e inflación (BCU + referencia UFEX).
 - Dólar futuro: curva de futuros UFEX/CEM y expectativas de tipo de cambio de analistas del BCU.
+- Backfill histórico BROU (incluido Dólar eBROU) desde el XLSX `Cotización monedas` del INE (`python -m app.backfill --since 2026-01-01`).
 - `GET /api/rates`, `GET /api/rates/{currency}?days=90`, `GET /api/rates/{currency}/daily?start=YYYY-MM-DD&end=YYYY-MM-DD`, `GET /api/inflation`, `GET /api/futures/usd`, `GET /metrics`, `GET /health`, `POST /api/refresh`.
 
 ## Config

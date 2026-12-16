@@ -62,6 +62,9 @@
     .stat-pills { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; }
     .stat-pill { border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem; font-size: .82rem; }
     .stat-pill strong { display: block; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+    .compare-box { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; }
+    .compare-box h3 { margin: 0 0 .4rem; font-size: 1rem; }
+    .trend-note { margin: -.6rem 0 1.5rem; }
     .error { color: var(--down); }
     @media (max-width: 760px) {
       .cards-grid { grid-template-columns: 1fr; }
@@ -131,6 +134,12 @@
       </thead>
       <tbody id="trendBody"></tbody>
     </table>
+    <p class="muted small trend-note" id="trendNote"></p>
+    <div id="sixMonthBox" class="compare-box" hidden>
+      <h3>Próximos 6 meses · dólar e inflación esperados</h3>
+      <div class="stat-pills" id="sixMonthPills"></div>
+      <p class="muted" id="sixMonthConclusion"></p>
+    </div>
   </section>
 
   <h2>Inflación</h2>
@@ -195,7 +204,7 @@
     </article>
   </div>
 
-  <p class="muted">Datos de referencia. No es asesoramiento financiero. Fuentes: BROU, INE, BCU y UFEX/CEM.</p>
+  <p class="muted">Datos de referencia. No es asesoramiento financiero. Fuentes: BROU, INE, BCU y UFEX/CEM. La inflación del período usa el último IPC publicado por el INE y puede quedar desfasada respecto al último día del gráfico.</p>
 
   <script>
     const select = document.getElementById('currency');
@@ -213,6 +222,8 @@
     let expectationHistoryChart = null;
     let futuresChart = null;
     let inflationData = null;
+    let futuresData = null;
+    let trendData = null;
     let inflationMonths = 24;
 
     function addDays(iso, days) {
@@ -282,6 +293,101 @@
       return text;
     }
 
+    function computePeriodInflation(startIso, endIso) {
+      const history = inflationData && inflationData.ine && inflationData.ine.history;
+      if (!Array.isArray(history) || !history.length || !startIso || !endIso) return null;
+      const startMonth = startIso.slice(0, 7);
+      const endMonth = endIso.slice(0, 7);
+      let basePoint = null;
+      let endPoint = null;
+      for (const point of history) {
+        if (point.index == null) continue;
+        const month = point.date.slice(0, 7);
+        if (month < startMonth) basePoint = point;
+        if (month <= endMonth) endPoint = point;
+      }
+      if (!basePoint || !endPoint || endPoint.date <= basePoint.date) return null;
+      return {
+        pct: (endPoint.index / basePoint.index - 1) * 100,
+        baseDate: basePoint.date,
+        endDate: endPoint.date,
+        annual: endPoint.annual_12m
+      };
+    }
+
+    function findHorizon(horizons, regex) {
+      return (horizons || []).find((horizon) => regex.test(horizon.label || '')) || null;
+    }
+
+    function renderSixMonth() {
+      const box = document.getElementById('sixMonthBox');
+      const pillsEl = document.getElementById('sixMonthPills');
+      const conclusion = document.getElementById('sixMonthConclusion');
+      const inflHorizons = inflationData && inflationData.bcu && inflationData.bcu.inflation_horizons;
+      const fxHorizons = futuresData && futuresData.bcu && futuresData.bcu.exchange_horizons;
+      const infl6 = findHorizon(inflHorizons, /próximo semestre/i);
+      const fxNow = findHorizon(fxHorizons, /este mes/i);
+      const fx6 = findHorizon(fxHorizons, /próximo semestre/i);
+      if (!infl6 && !fx6) {
+        box.hidden = true;
+        return;
+      }
+      let html = '';
+      if (infl6 && infl6.median != null) {
+        html += `<div class="stat-pill">Inflación esperada 6m · BCU<strong>${fmtPercent(infl6.median)}</strong></div>`;
+      }
+      let dollarPct = null;
+      if (fx6 && fx6.median != null) {
+        if (fxNow && fxNow.median) dollarPct = (fx6.median / fxNow.median - 1) * 100;
+        const changeText = dollarPct == null ? '' : ` (${fmtSigned(dollarPct)}%)`;
+        html += `<div class="stat-pill">Dólar esperado 6m · BCU<strong>${fmt(fx6.median)}${changeText}</strong></div>`;
+      }
+      let realPct = null;
+      if (infl6 && infl6.median != null && dollarPct != null) {
+        realPct = ((1 + dollarPct / 100) / (1 + infl6.median / 100) - 1) * 100;
+        const cls = realPct > 0 ? 'value-up' : realPct < 0 ? 'value-down' : '';
+        html += `<div class="stat-pill">Dólar vs. inflación 6m<strong class="${cls}">${fmtSigned(realPct)}% real</strong></div>`;
+      }
+      let ufexInfo = null;
+      const ufex = futuresData && futuresData.ufex;
+      if (ufex && ufex.spot && Array.isArray(ufex.contracts) && ufex.contracts.length) {
+        const target = new Date(ufex.as_of + 'T00:00:00Z');
+        target.setUTCMonth(target.getUTCMonth() + 6);
+        let nearest = null;
+        for (const contract of ufex.contracts) {
+          if (contract.settlement == null || !contract.maturity) continue;
+          const distance = Math.abs(new Date(contract.maturity + 'T00:00:00Z') - target);
+          if (!nearest || distance < nearest.distance) nearest = { contract, distance };
+        }
+        if (nearest) {
+          const pct = (nearest.contract.settlement / ufex.spot - 1) * 100;
+          ufexInfo = { symbol: nearest.contract.symbol, settlement: nearest.contract.settlement, pct };
+          html += `<div class="stat-pill">Futuro UFEX ~6m (${escHtml(nearest.contract.symbol)})<strong>${fmt(nearest.contract.settlement)} (${fmtSigned(pct)}%)</strong></div>`;
+        }
+      }
+      pillsEl.innerHTML = html;
+      const survey = (inflationData && inflationData.bcu && inflationData.bcu.survey_label) || (futuresData && futuresData.bcu && futuresData.bcu.survey_label) || '';
+      let text = `${survey ? `Encuesta BCU ${survey}. ` : ''}`;
+      if (fxNow && fx6 && fxNow.median != null && fx6.median != null) {
+        text += `Dólar: ${fmt(fxNow.median)} → ${fmt(fx6.median)}`;
+      }
+      if (infl6 && infl6.median != null) {
+        text += `${text ? '; ' : ''}inflación esperada: ${fmtPercent(infl6.median)}`;
+      }
+      if (realPct != null) {
+        if (realPct > 0.05) text += `. El dólar ganaría ~${fmt(Math.abs(realPct))}% de poder de compra frente a la inflación esperada en 6 meses.`;
+        else if (realPct < -0.05) text += `. El dólar perdería ~${fmt(Math.abs(realPct))}% de poder de compra frente a la inflación esperada en 6 meses.`;
+        else text += '. El dólar se mantendría en línea con la inflación esperada en 6 meses.';
+      } else {
+        text += '.';
+      }
+      if (ufexInfo) {
+        text += ` Referencia de mercado: futuro UFEX ${ufexInfo.symbol} ${fmt(ufexInfo.settlement)} (${fmtSigned(ufexInfo.pct)}% vs. contado).`;
+      }
+      conclusion.textContent = text;
+      box.hidden = false;
+    }
+
     function renderTrend(data) {
       const points = data.points || [];
       const metrics = data.metrics || {};
@@ -289,27 +395,51 @@
         trendSection.hidden = true;
         return;
       }
-      const rows = [
-        ['Valor inicial', 'start', false, ''],
-        ['Valor final', 'end', false, ''],
-        ['Variación', 'change', true, ''],
-        ['Variación %', 'change_pct', true, '%'],
-        ['Mínimo diario', 'min', false, ''],
-        ['Máximo diario', 'max', false, ''],
-        ['Promedio diario', 'avg', false, ''],
-        ['Mediana diaria', 'median', false, ''],
+      const formatMetric = (metric, key, signed = false, suffix = '') => {
+        const raw = metric[key];
+        const text = (signed ? fmtSigned(raw) : fmt(raw)) + suffix;
+        const cls = signed && raw > 0 ? 'value-up' : signed && raw < 0 ? 'value-down' : '';
+        return `<td${cls ? ` class="${cls}"` : ''}>${text}</td>`;
+      };
+      const inflation = computePeriodInflation(data.start, data.end);
+      const inflationNote = inflation
+        ? `IPC ${fmtMonthYear(inflation.baseDate)} → ${fmtMonthYear(inflation.endDate)}`
+        : 'sin dato IPC para el período';
+      const bodyRows = [
+        `<tr><td>Valor inicial</td>${formatMetric(metrics.buy, 'start')}${formatMetric(metrics.sell, 'start')}</tr>`,
+        `<tr><td>Valor final</td>${formatMetric(metrics.buy, 'end')}${formatMetric(metrics.sell, 'end')}</tr>`,
+        `<tr><td>Variación</td>${formatMetric(metrics.buy, 'change', true)}${formatMetric(metrics.sell, 'change', true)}</tr>`,
+        `<tr><td>Variación del precio (%)</td>${formatMetric(metrics.buy, 'change_pct', true, '%')}${formatMetric(metrics.sell, 'change_pct', true, '%')}</tr>`,
       ];
-      trendTitle.textContent = `Resumen del período · ${data.currency} · ${fmtLongDate(points[0].date)} al ${fmtLongDate(points[points.length - 1].date)} (${points.length} día${points.length === 1 ? '' : 's'} con datos)`;
-      trendBody.innerHTML = rows.map(([label, key, signed, suffix]) => {
-        const formatMetric = (metric) => {
-          const raw = metric[key];
-          const text = (signed ? fmtSigned(raw) : fmt(raw)) + suffix;
-          const cls = signed && raw > 0 ? 'value-up' : signed && raw < 0 ? 'value-down' : '';
-          return `<td${cls ? ` class="${cls}"` : ''}>${text}</td>`;
+      if (inflation) {
+        bodyRows.push(`<tr><td>Inflación del período (INE)</td><td colspan="2">${fmtPercent(inflation.pct)} <span class="muted">(${escHtml(inflationNote)})</span></td></tr>`);
+        const compare = (metric) => {
+          const nominal = metric.change_pct;
+          const diff = nominal - inflation.pct;
+          const real = ((1 + nominal / 100) / (1 + inflation.pct / 100) - 1) * 100;
+          return { diff, real };
         };
-        return `<tr><td>${label}</td>${formatMetric(metrics.buy)}${formatMetric(metrics.sell)}</tr>`;
-      }).join('');
+        const buyCompare = compare(metrics.buy);
+        const sellCompare = compare(metrics.sell);
+        const diffCls = (value) => value > 0 ? 'class="value-up"' : value < 0 ? 'class="value-down"' : '';
+        bodyRows.push(`<tr><td>Diferencia vs. inflación (pp)</td><td ${diffCls(buyCompare.diff)}>${fmtSigned(buyCompare.diff)} pp</td><td ${diffCls(sellCompare.diff)}>${fmtSigned(sellCompare.diff)} pp</td></tr>`);
+        bodyRows.push(`<tr><td>Variación real vs. inflación (%)</td><td ${diffCls(buyCompare.real)}>${fmtSigned(buyCompare.real)}%</td><td ${diffCls(sellCompare.real)}>${fmtSigned(sellCompare.real)}%</td></tr>`);
+        const realSell = sellCompare.real;
+        document.getElementById('trendNote').textContent = `Variación real = (1 + variación del precio) / (1 + inflación) - 1. En el período, el precio de venta de ${data.currency} ${realSell >= 0 ? 'ganó' : 'perdió'} ${fmt(Math.abs(realSell))}% de poder de compra frente al IPC (${inflationNote}).`;
+      } else {
+        bodyRows.push(`<tr><td>Inflación del período (INE)</td><td colspan="2">— <span class="muted">(${escHtml(inflationNote)})</span></td></tr>`);
+        document.getElementById('trendNote').textContent = 'Sin dato de IPC disponible para el período seleccionado.';
+      }
+      bodyRows.push(
+        `<tr><td>Mínimo diario</td>${formatMetric(metrics.buy, 'min')}${formatMetric(metrics.sell, 'min')}</tr>`,
+        `<tr><td>Máximo diario</td>${formatMetric(metrics.buy, 'max')}${formatMetric(metrics.sell, 'max')}</tr>`,
+        `<tr><td>Promedio diario</td>${formatMetric(metrics.buy, 'avg')}${formatMetric(metrics.sell, 'avg')}</tr>`,
+        `<tr><td>Mediana diaria</td>${formatMetric(metrics.buy, 'median')}${formatMetric(metrics.sell, 'median')}</tr>`
+      );
+      trendTitle.textContent = `Resumen del período · ${data.currency} · ${fmtLongDate(points[0].date)} al ${fmtLongDate(points[points.length - 1].date)} (${points.length} día${points.length === 1 ? '' : 's'} con datos)`;
+      trendBody.innerHTML = bodyRows.join('');
       trendSection.hidden = false;
+      renderSixMonth();
     }
 
     async function load() {
@@ -340,6 +470,7 @@
           throw new Error(detail);
         }
         const data = await response.json();
+        trendData = data;
         const points = data.points || [];
         const labels = points.map((point) => fmtShortDate(point.date));
         const buy = points.map((point) => point.buy);
@@ -508,6 +639,8 @@
         inflationData = await response.json();
         renderIneInflation();
         renderBcuInflation(inflationData.bcu);
+        if (trendData) renderTrend(trendData);
+        renderSixMonth();
       } catch (error) {
         document.getElementById('ineUpdated').textContent = 'Error';
         document.getElementById('bcuInflUpdated').textContent = 'Error';
@@ -590,8 +723,10 @@
         const response = await fetch('/api/futures/usd');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
+        futuresData = data;
         renderUfex(data.ufex);
         renderBcuFx(data.bcu);
+        renderSixMonth();
       } catch (error) {
         document.getElementById('ufexUpdated').textContent = 'Error';
         document.getElementById('bcuFxUpdated').textContent = 'Error';

@@ -7,6 +7,7 @@ original quedó en el historial de git.
 - Guarda compra/venta por moneda en SQLite.
 - Dashboard con las monedas Dólar, Dólar eBROU, Euro, Peso Argentino y Real: variación acumulada desde el último cambio de tendencia, gráfico diario (último valor del día con mín/máx intradía en tooltip), rango de fechas configurable (últimos 30 días por defecto; presets de 6 meses, último año y año actual) y resumen del período (variación, mín/máx, promedio y mediana diarios). Paleta apta para daltonismo (Okabe-Ito).
 - Inflación pasada (INE IPC, últimos 12/24 meses) y proyectada (encuesta de expectativas del BCU, horizontes e historial de medianas).
+- El resumen del período compara la variación del precio con la inflación del mismo período (variación real y diferencia en pp) y muestra las expectativas a 6 meses de dólar e inflación (BCU + referencia UFEX).
 - Dólar futuro: curva de futuros UFEX/CEM y expectativas de tipo de cambio de analistas del BCU.
 - `GET /api/rates`, `GET /api/rates/{currency}?days=90`, `GET /api/rates/{currency}/daily?start=YYYY-MM-DD&end=YYYY-MM-DD`, `GET /api/inflation`, `GET /api/futures/usd`, `GET /metrics`, `GET /health`, `POST /api/refresh`.
 
